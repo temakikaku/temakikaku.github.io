@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc as fdoc, getDoc, getDocs, setDoc, deleteDoc, addDoc, collection as fcol, onSnapshot, query, where, writeBatch, waitForPendingWrites } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc as fdoc, getDoc, getDocs, setDoc, deleteDoc, addDoc, collection as fcol, onSnapshot, query, where, writeBatch, waitForPendingWrites, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, TEACHER_EMAILS, STUDENT_DOMAIN } from "./firebase-config.js";
 import { MAP, SLOTS, SLOT_ORDER, MARKS, cityIcon, mapSvg, roadPoints, standAt } from "./country.js";
 
@@ -255,11 +255,19 @@ function recRows() {
   const q = $("q").value.trim().toLowerCase();
   return students.filter(s => !q || [s.sid, s.name, s.cls].join(" ").toLowerCase().includes(q)).sort((a, b) => (a.cls + a.sid).localeCompare(b.cls + b.sid));
 }
-let clsEd = null, clsVal = "", seatVal = "";
-// 老師修改學生班級：同步更新學生資料與展覽館攤位
-async function saveCls(sid0, v, sv) {
-  const cls = v.trim().slice(0, 20), seat = String(sv ?? "").trim().slice(0, 6);
-  await setDoc(doc(fs, "students", sid0), { cls, seat, updatedAt: Date.now() }, { merge: true });
+let clsEd = null, clsVal = "", seatVal = "", nameVal = "";
+// 老師修改學生姓名、班級、座號：同步更新學生資料與展覽館攤位
+// 姓名全國共用：最外層和學生加入的每座城市一起改，不然學生進城時會被舊名字蓋回來
+async function saveCls(sid0, v, sv, nv) {
+  const cls = v.trim().slice(0, 20), seat = String(sv ?? "").trim().slice(0, 6), name = nv.trim().slice(0, 20), now = Date.now();
+  const old = (allStudents.find(s => s.sid === sid0) || {}).name || "", up = { cls, seat, updatedAt: now }, b = writeBatch(fs);
+  if (name && name !== old) {
+    up.name = name; up.log = arrayUnion({ at: now, ev: "name", t: `${old} → ${name}（老師更正）` });
+    const ids = [...new Set([MAIN, ...courses.map(c => c.id)])].filter(c => c !== cid);
+    const has = await Promise.all(ids.map(c => getDoc(cityDoc(c, "students", sid0))));
+    has.forEach(d => { if (d.exists()) b.set(d.ref, { name }, { merge: true }); });
+  }
+  b.set(doc(fs, "students", sid0), up, { merge: true }); await b.commit();
   const gx = await getDoc(doc(fs, "gidOf", sid0)).catch(() => null);
   if (gx && gx.exists() && okId(gx.data().g)) {
     const g = gx.data().g; await setDoc(doc(fs, "gal", g), { cls }, { merge: true });
@@ -268,26 +276,30 @@ async function saveCls(sid0, v, sv) {
 }
 function renderRecords() {
   if (role !== "teacher") return;
-  const ae = document.activeElement; if (ae && ae.dataset && ae.dataset.clsin) { if (ae.dataset.clsin === "seat") seatVal = ae.value; else clsVal = ae.value; }
+  const ae = document.activeElement; if (ae && ae.dataset && ae.dataset.clsin) { const k = ae.dataset.clsin; if (k === "name") nameVal = ae.value; else if (k === "seat") seatVal = ae.value; else clsVal = ae.value; }
   const tb = $("recBody"); tb.innerHTML = ""; const rows = recRows();
   $("recNote").textContent = students.length ? `共 ${students.length} 位學生註冊${rows.length !== students.length ? `，符合搜尋 ${rows.length} 位` : ""}。` : "還沒有學生註冊。";
   rows.forEach((s, ri) => {
     const tr = document.createElement("tr"), done = s.done || {}, n = acts.filter(a => done[a.id]).length;
     const cell = txt => { const td = document.createElement("td"); td.textContent = txt; tr.append(td); return td; };
-    cell(ri + 1); cell(s.sid); const nc = cell(s.name); nc.insertAdjacentHTML("afterbegin", `<span class="mav rav">${avHtml(s.av)}</span>`);
+    cell(ri + 1); cell(s.sid); const nc = cell(clsEd === s.sid ? "" : s.name); nc.insertAdjacentHTML("afterbegin", `<span class="mav rav">${avHtml(s.av)}</span>`);
     const cc = cell("");
+    const edit = k => { clsEd = s.sid; nameVal = s.name; clsVal = s.cls || ""; seatVal = s.seat || ""; renderRecords(); const i = $("recBody").querySelector(`[data-clsin="${k}"]`); if (i) { i.focus(); i.select(); } };
     if (clsEd === s.sid) {
+      const ni = document.createElement("input"); ni.value = nameVal; ni.maxLength = 20; ni.dataset.clsin = "name"; ni.placeholder = "姓名"; ni.setAttribute("aria-label", s.sid + " 的姓名"); ni.style.cssText = "width:8em"; nc.append(ni);
       const inp = document.createElement("input"); inp.value = clsVal; inp.maxLength = 20; inp.dataset.clsin = "1"; inp.setAttribute("aria-label", s.name + " 的班級"); inp.placeholder = "班級"; inp.style.cssText = "min-width:8em;margin-bottom:4px";
       const si = document.createElement("input"); si.value = seatVal; si.maxLength = 6; si.dataset.clsin = "seat"; si.inputMode = "numeric"; si.placeholder = "座號"; si.setAttribute("aria-label", s.name + " 的座號"); si.style.cssText = "width:6em;margin-bottom:4px";
       const ok = document.createElement("button"), no = document.createElement("button"); ok.className = "btn p"; no.className = "btn"; ok.textContent = "儲存"; no.textContent = "取消"; ok.style.marginRight = "6px";
       const done = () => { clsEd = null; renderRecords(); };
-      ok.onclick = () => { ok.disabled = true; ok.textContent = "儲存中…"; saveCls(s.sid, inp.value, si.value).then(done).catch(() => { ok.disabled = false; ok.textContent = "儲存失敗，再試一次"; }); };
-      no.onclick = done; inp.onkeydown = si.onkeydown = e => { if (e.key === "Enter") ok.click(); if (e.key === "Escape") done(); };
-      cc.append(inp, si, ok, no); if (ae && ae.dataset && ae.dataset.clsin) setTimeout(() => (ae.dataset.clsin === "seat" ? si : inp).focus(), 0);
+      ok.onclick = () => { if (!ni.value.trim()) { ok.textContent = "請填寫姓名"; ni.focus(); return; } ok.disabled = true; ok.textContent = "儲存中…"; saveCls(s.sid, inp.value, si.value, ni.value).then(done).catch(() => { ok.disabled = false; ok.textContent = "儲存失敗，再試一次"; }); };
+      no.onclick = done; ni.oninput = () => { nameVal = ni.value; ok.textContent = "儲存"; }; inp.oninput = () => { clsVal = inp.value; }; si.oninput = () => { seatVal = si.value; };
+      ni.onkeydown = inp.onkeydown = si.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) ok.click(); if (e.key === "Escape" && !e.isComposing) done(); };
+      cc.append(inp, si, ok, no); if (ae && ae.dataset && ae.dataset.clsin) setTimeout(() => ({ name: ni, seat: si }[ae.dataset.clsin] || inp).focus(), 0);
     } else {
       const sp = document.createElement("span"); sp.textContent = (s.cls || "（未填）") + (s.seat ? ` · ${s.seat} 號` : ""); if (!s.cls) sp.style.color = "var(--mut)";
       const eb = document.createElement("button"); eb.className = "lnk"; eb.textContent = "修改"; eb.style.marginLeft = "6px"; eb.setAttribute("aria-label", "修改 " + s.name + " 的班級和座號");
-      eb.onclick = () => { clsEd = s.sid; clsVal = s.cls || ""; seatVal = s.seat || ""; renderRecords(); const i = $("recBody").querySelector("[data-clsin]"); if (i) { i.focus(); i.select(); } };
+      eb.onclick = () => edit("1");
+      const nb = document.createElement("button"); nb.className = "lnk"; nb.textContent = "修改"; nb.style.marginLeft = "6px"; nb.setAttribute("aria-label", "修改 " + s.name + " 的姓名"); nb.onclick = () => edit("name"); nc.append(nb);
       cc.append(sp, eb);
     }
     const c = cell(`${n} / ${acts.length}`), m = document.createElement("div"), i = document.createElement("i");
@@ -2246,6 +2258,8 @@ function subscribe() {
   if (role === "student") unsubs.push(onSnapshot(doc(fs, "students", sid), s => {
     if (!s.exists()) { me = null; render(); return; }
     const d = s.data(), first = !me;
+    // 老師更正姓名時，學生正開著個人資料頁也要換成新名字，免得又存回舊的
+    if (me && meDraft && meDraft.name === me.name && str(d.name, 20) !== me.name) { meDraft.name = str(d.name, 20); $("meName").value = meDraft.name; }
     me = { sid: str(d.sid, 20), name: str(d.name, 20), nick: str(d.nick, 20), cls: str(d.cls, 20), seat: str(d.seat, 6), av: cleanAv(d.av), createdAt: d.createdAt, updatedAt: d.updatedAt, done: { ...(d.done || {}) }, seen: { ...(d.seen || {}) }, log: Array.isArray(d.log) ? d.log.slice(-400) : [] };
     if (!sTerms(d).includes(curTerm) && termReady) setDoc(doc(fs, "students", sid), { terms: [...sTerms(d), curTerm] }, { merge: true }).catch(() => { });
     if (first && d.av && me.av.k !== "kid" && !ls.get("ai-avatar", "")) { myAv = me.av.k; renderAvPick(); if (!ls.get("ai-doll", "")) myDoll = kidFrom(myAv); }

@@ -793,6 +793,15 @@ body.sky #subt{color:#1d3557;font-weight:700;margin-bottom:16px}
     </div>
   </section>
 
+  <section id="manage" class="art" style="margin-top:22px" hidden>
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">活動清單管理</h2>
+      <button class="btn p" id="add">新增活動</button>
+    </div>
+    <ul class="acts" id="acts"></ul>
+    <p class="note">每堂課可以重新編排活動。修改會立刻存到 Firebase，學生端會同步更新。</p><div class="row" style="margin-top:8px"><button class="btn" id="newLesson">開始新的一堂課（清空活動）</button></div>
+  </section>
+
   <section id="records" class="art" style="margin-top:22px" hidden>
     <div class="row" style="justify-content:space-between;margin-bottom:12px">
       <h2 style="margin:0">全班學習歷程</h2>
@@ -863,15 +872,6 @@ body.sky #subt{color:#1d3557;font-weight:700;margin-bottom:16px}
       <h3 style="margin:8px 0 0">我的作品</h3>
       <div id="myWorks" class="ctl"></div>
     </section>
-  </section>
-
-  <section id="manage" class="art" style="margin-top:22px" hidden>
-    <div class="row" style="justify-content:space-between;margin-bottom:12px">
-      <h2 style="margin:0">活動清單管理</h2>
-      <button class="btn p" id="add">新增活動</button>
-    </div>
-    <ul class="acts" id="acts"></ul>
-    <p class="note">每堂課可以重新編排活動。修改會立刻存到 Firebase，學生端會同步更新。</p><div class="row" style="margin-top:8px"><button class="btn" id="newLesson">開始新的一堂課（清空活動）</button></div>
   </section>
 </main>
 
