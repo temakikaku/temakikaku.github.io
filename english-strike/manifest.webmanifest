@@ -1,0 +1,12 @@
+{
+  "name": "時空特攻隊 English Strike",
+  "short_name": "時空特攻隊",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1d1330",
+  "theme_color": "#1d1330",
+  "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]
+}
